@@ -79,6 +79,50 @@ test('animation plays by default, and pausing it is remembered', async ({ page }
     await expect(page.locator('html')).not.toHaveClass(/motion/);
 });
 
+test('the opening plays once and can be skipped', async ({ page }) => {
+    // The opening is dropped when the page took over 2.5 s to start. A frozen clock keeps a busy computer from triggering that.
+    await page.addInitScript(() => {
+        performance.now = () => 0;
+        window.seen = [];
+        new MutationObserver(changes => changes.forEach(({ addedNodes, removedNodes }) => {
+            if ([...addedNodes].some(node => node.className === 'curtain')) {
+                seen.push('on');
+                if (sessionStorage.skip) dispatchEvent(new KeyboardEvent('keydown'));
+                requestAnimationFrame(() => requestAnimationFrame(() => seen.push(document.querySelector('.curtain') ? 'still on' : 'skipped')));
+            }
+            if ([...removedNodes].some(node => node.className === 'curtain')) seen.push('off');
+        })).observe(document, { childList: true, subtree: true });
+    });
+    const seen = () => page.evaluate(() => window.seen.join());
+    await page.goto('/');
+    await expect.poll(seen).toBe('on,still on,off');
+    await expect(page.locator('html')).not.toHaveClass(/intro/);
+    await page.evaluate(() => { sessionStorage.skip = 1; });
+    await page.reload();
+    await expect.poll(seen).toMatch(/^on,(off,skipped|skipped,off)$/);
+});
+
+test('the opening stays away from section links and paused animation, and never traps the page', async ({ page }) => {
+    await page.goto('/#request');
+    // Links to a section go straight there, and paused animation has no opening.
+    for (const [path, choice] of [['/#request', 'on'], ['/', 'off']]) {
+        await page.evaluate(choice => localStorage.setItem('chizui-motion', choice), choice);
+        await page.goto('about:blank');
+        await page.goto(path, { waitUntil: 'commit' });
+        await page.waitForFunction(() => document.querySelector('.picker-row button'));
+        expect(await page.evaluate(() => document.documentElement.matches('.intro') || !!document.querySelector('.curtain')), path).toBe(false);
+    }
+
+    // Script never arrives: the cover lifts on its own.
+    await page.evaluate(() => localStorage.clear());
+    await page.route('**/script.js*', route => route.abort());
+    await page.goto('about:blank');
+    await page.goto('/');
+    const cover = () => page.evaluate(() => getComputedStyle(document.documentElement, '::before').visibility);
+    await expect(page.locator('html')).toHaveClass(/intro/);
+    await expect.poll(cover).toBe('hidden');
+});
+
 test('picking a poster changes the artwork and the page palette, also when going back', async ({ page }) => {
     await calm(page);
     // Firefox rejects decode() on a visible image whose source was just swapped. Chromium rarely does, so force it.

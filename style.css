@@ -53,6 +53,11 @@ main:focus { outline: none; }
 /* Text switches at once, when the background is halfway. Fading both would make them meet at the same grey. */
 .motion { transition: --bg .9s ease, --ink 0s .27s, --pop 0s .27s; }
 
+/* Opening. The plain cover lifts by itself after 3 seconds, in case the script never arrives. */
+.intro::before { content: ''; position: fixed; z-index: 30; inset: 0; background: var(--ink); animation: lift 0s 3s forwards; }
+@keyframes lift { to { visibility: hidden; } }
+.curtain { position: fixed; z-index: 30; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
 .skip-link { position: absolute; left: var(--pad); top: -5rem; z-index: 20; padding: .75rem 1rem; background: var(--ink); color: var(--bg); }
 .skip-link:focus { top: 1rem; }
 
@@ -78,7 +83,7 @@ main:focus { outline: none; }
 .has-canvas .hero-art { opacity: 0; }
 
 .site-header { display: flex; align-items: center; gap: clamp(1.25rem, 2.6vw, 2.5rem); width: 36vw; padding: 1.6rem 0; }
-.wordmark, .footer-mark { background: currentColor; mask: url('Assets/logo.png') 44.87% 49.7% / 107.7% auto no-repeat; aspect-ratio: 3030 / 479; }
+.wordmark, .footer-mark { background: currentColor; mask: url('Assets/Preview/wordmark.webp') center / 100% 100% no-repeat; aspect-ratio: 3030 / 479; }
 .wordmark { width: 7.5rem; margin-right: auto; }
 nav { display: flex; gap: clamp(1rem, 2vw, 2rem); }
 nav a { padding: .35rem 0; font-weight: 600; text-decoration-color: transparent; }

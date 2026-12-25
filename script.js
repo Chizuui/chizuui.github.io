@@ -28,6 +28,85 @@ function applyMotion() {
     mosaic?.setMoving(motion);
 }
 
+/* ---------- Opening ----------
+   The wordmark sharpens on a dark cover, then the cover breaks into blocks and clears.
+   Resolves when it starts to clear, so the hero artwork builds up behind it. Any input skips it. */
+async function playOpening() {
+    if (!root.classList.contains('intro')) return;
+    const logo = Object.assign(new Image(), { crossOrigin: 'anonymous', src: 'Assets/Preview/wordmark.webp' });
+    await Promise.race([logo.decode().catch(() => {}), new Promise(done => setTimeout(done, 1000))]);
+    // On a slow connection the cover has already lifted, or soon will. Never cover a page someone is reading.
+    if (performance.now() > 2500) return root.classList.remove('intro');
+
+    const SHARPEN = 80, CLEAR = 720, SWEEP = 650, FLASH = 110; // ms
+    const order = (x, y) => x * .6 + Math.random() * .4; // which blocks go first; x and y run 0 to 1
+    const [width, height] = [innerWidth, innerHeight];
+    const style = getComputedStyle(root);
+    const [ink, paper, pop] = ['--ink', '--bg', '--pop'].map(name => style.getPropertyValue(name));
+    const canvas = Object.assign(document.createElement('canvas'), { className: 'curtain', ariaHidden: 'true' });
+    const context = canvas.getContext('2d');
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    context.scale(scale, scale);
+    context.imageSmoothingEnabled = false;
+
+    // The same wordmark at growing resolutions. Without it the cover simply clears.
+    const ratio = logo.naturalHeight / logo.naturalWidth;
+    const mark = { width: Math.min(width * .72, 1200) };
+    mark.height = mark.width * ratio;
+    const marks = !ratio ? [] : [18, 36, 72, 144, mark.width * scale].map(across => {
+        const small = Object.assign(document.createElement('canvas'), { width: across, height: across * ratio });
+        const pen = small.getContext('2d');
+        pen.imageSmoothingQuality = 'high';
+        pen.drawImage(logo, 0, 0, small.width, small.height);
+        pen.globalCompositeOperation = 'source-in';
+        pen.fillStyle = paper;
+        pen.fillRect(0, 0, small.width, small.height);
+        return small;
+    });
+
+    // A third of the blocks are double size, like in the hero.
+    const cell = Math.ceil(Math.max(width, height) / 36);
+    const blocks = [];
+    for (let y = 0; y < height; y += cell * 2) for (let x = 0; x < width; x += cell * 2) {
+        const size = Math.random() < .34 ? cell * 2 : cell;
+        for (let dy = 0; dy < cell * 2; dy += size) for (let dx = 0; dx < cell * 2; dx += size) {
+            blocks.push([x + dx, y + dy, size, CLEAR + SWEEP * order((x + dx) / width, (y + dy) / height)]);
+        }
+    }
+
+    let skipped = false;
+    const inputs = ['pointerdown', 'keydown', 'wheel', 'touchmove'];
+    const skip = () => { skipped = true; };
+    inputs.forEach(type => addEventListener(type, skip, { passive: true }));
+
+    await new Promise(clearing => {
+        let start;
+        requestAnimationFrame(function draw(now) {
+            const time = now - (start ??= now);
+            if (skipped || time > CLEAR) clearing();
+            if (skipped || time > CLEAR + SWEEP + FLASH) {
+                inputs.forEach(type => removeEventListener(type, skip));
+                root.classList.remove('intro');
+                return canvas.remove();
+            }
+            context.fillStyle = ink;
+            context.fillRect(0, 0, width, height);
+            const sharp = marks[Math.min(marks.length - 1, Math.floor(time / SHARPEN))];
+            if (sharp) context.drawImage(sharp, (width - mark.width) / 2, (height - mark.height) / 2, mark.width, mark.height);
+            context.fillStyle = pop;
+            for (const [x, y, size, at] of blocks) {
+                if (time > at + FLASH) context.clearRect(x, y, size, size);
+                else if (time > at) context.fillRect(x, y, size, size);
+            }
+            if (!canvas.isConnected) { document.body.append(canvas); root.classList.remove('intro'); }
+            requestAnimationFrame(draw);
+        });
+    });
+}
+const opened = playOpening().catch(() => root.classList.remove('intro')); // decoration only: never hold up the page
+
 /* ---------- Hero ---------- */
 const hero = $('.hero');
 const heroImage = $('.hero-art');
@@ -107,7 +186,7 @@ import('./hero.js?v=4.0.3')
         mosaic.setMoving(motion);
     })
     .catch(() => { /* No WebGL: the plain image is already in place. */ })
-    .finally(() => showPoster(current));
+    .finally(() => opened.then(() => showPoster(current)));
 
 /* ---------- Work wall ---------- */
 // Same idea as the hero: a tile is a few big blocks at the edge of the screen and sharp once enough of it shows.

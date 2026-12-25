@@ -9,6 +9,10 @@ assets = Path(__file__).resolve().parent.parent / "Assets"
 output = assets / "Preview"
 output.mkdir(parents=True, exist_ok=True)
 
+# The wordmark without the empty border of logo.png. Full size, that file takes browsers up to a second to decode.
+with Image.open(assets / "logo.png") as image:
+    image.convert("RGBA").crop((105, 396, 3135, 875)).resize((2000, 316), Image.Resampling.LANCZOS).save(output / "wordmark.webp", "WEBP", lossless=True, method=6)
+
 # folder, output prefix, [(width, filename suffix)]
 JOBS = [("Poster", "", [(640, ""), (1280, "-1280")]), ("Other", "other", [(960, "")])]
 for folder, prefix, sizes in JOBS:

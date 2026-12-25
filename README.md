@@ -26,6 +26,7 @@ If you change a file, raise its `?v=` number in `index.html` (or in `script.js` 
 
 ## How the animation works
 
+- The opening is `playOpening()` in `script.js`. A line in the `<head>` covers the page before the first paint; the timings and the order of the blocks are at the top of the function. It is skipped by any input, for links like `/#request`, when animation is paused, and when the page took over 2.5 seconds to start.
 - `hero.js` draws the hero artwork with one WebGL 2 shader. Each block is either empty, a flat colour or the real image. It reads its position from `.hero-art`, so layout stays in CSS.
 - Tiles in the wall sharpen from a few blocks using a small 2D canvas.
 - Animation is on by default, also when the system asks for reduced motion. "Pause animation" turns it off and is remembered. Only smooth scrolling follows the system setting.

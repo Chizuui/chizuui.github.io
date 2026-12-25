@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
     testDir: './tests',
     fullyParallel: true,
-    workers: 2,
+    workers: 1, // more than one fills a 4-core laptop
     timeout: 30_000,
     expect: { timeout: 8_000 },
     reporter: [['list'], ['html', { open: 'never' }]],
