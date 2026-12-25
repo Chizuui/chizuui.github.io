@@ -79,12 +79,42 @@ test('animation plays by default, and pausing it is remembered', async ({ page }
     await expect(page.locator('html')).not.toHaveClass(/motion/);
 });
 
-test('picking a poster changes the artwork and the page palette', async ({ page }) => {
+test('picking a poster changes the artwork and the page palette, also when going back', async ({ page }) => {
     await calm(page);
+    // Firefox rejects decode() on a visible image whose source was just swapped. Chromium rarely does, so force it.
+    await page.addInitScript(() => {
+        const original = HTMLImageElement.prototype.decode;
+        HTMLImageElement.prototype.decode = function () { return this.isConnected ? Promise.reject(new DOMException('swapped', 'EncodingError')) : original.call(this); };
+    });
     await page.goto('/');
     await page.getByRole('button', { name: "Kal'tsit, Arknights" }).click();
     await expect(page.locator('.hero-art')).toHaveAttribute('src', 'Assets/Preview/poster6.webp');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'kaltsit');
+    await page.getByRole('button', { name: 'Castorice, Honkai: Star Rail' }).click();
+    await expect(page.locator('.hero-art')).toHaveAttribute('src', 'Assets/Preview/poster1.webp');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'castorice');
+});
+
+test('tiles break into blocks at both edges of the screen, every time', async ({ page }) => {
+    await page.goto('/');
+    const tile = page.locator('.tile-image').nth(3);
+    const blocks = tile.locator('.blocks');
+    // Share of the tile left on screen: positive = entering from below, negative = leaving at the top.
+    const scrollTo = share => tile.evaluate((element, share) => {
+        const { top, height } = element.getBoundingClientRect();
+        scrollBy({ top: top + (share > 0 ? share * height - innerHeight : (1 + share) * height), behavior: 'instant' });
+    }, share);
+    for (const share of [.2, 1, -.2, -1, .2, 1]) {
+        await scrollTo(share);
+        if (Math.abs(share) === 1) await expect(blocks).toBeHidden();
+        else {
+            await expect(blocks).toBeVisible();
+            await expect(blocks).toHaveJSProperty('width', 16);
+        }
+    }
+    await scrollTo(.2);
+    await page.evaluate(() => document.querySelector('.motion-toggle').click());
+    await expect(blocks).toBeHidden();
 });
 
 test('without WebGL the plain artwork stays and the picker still works', async ({ page }) => {

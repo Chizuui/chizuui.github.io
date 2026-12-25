@@ -50,7 +50,8 @@ main:focus { outline: none; }
 /* Motion is a class, not a media query: it is on by default and "Pause animation" removes it.
    Smooth scrolling moves the whole screen, so that one still follows the system setting. */
 @media (prefers-reduced-motion: no-preference) { .motion { scroll-behavior: smooth; } }
-.motion { transition: --bg .9s ease, --ink .9s ease, --pop .9s ease; }
+/* Text switches at once, when the background is halfway. Fading both would make them meet at the same grey. */
+.motion { transition: --bg .9s ease, --ink 0s .27s, --pop 0s .27s; }
 
 .skip-link { position: absolute; left: var(--pad); top: -5rem; z-index: 20; padding: .75rem 1rem; background: var(--ink); color: var(--bg); }
 .skip-link:focus { top: 1rem; }
@@ -113,7 +114,8 @@ h1 { font-size: clamp(1.9rem, 3.55vw, 4.6rem); line-height: 1.08; text-wrap: pre
 .tile img { width: 100%; aspect-ratio: var(--ratio); object-fit: cover; }
 .tile span { display: block; margin-top: .55rem; font-size: .9375rem; line-height: 1.35; }
 .tile a:hover span, .tile a:focus-visible span { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .2em; }
-.waiting { opacity: 0; }
+.motion .waiting { opacity: 0; }
+html:not(.motion) .blocks { display: none; }
 .blocks { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 
 /* ---------- Request ---------- */

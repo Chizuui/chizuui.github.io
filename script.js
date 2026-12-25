@@ -25,7 +25,6 @@ const motionToggle = $('.motion-toggle');
 function applyMotion() {
     root.classList.toggle('motion', motion);
     motionToggle.textContent = motion ? 'Pause animation' : 'Play animation';
-    if (!motion) $$('.waiting').forEach(image => image.classList.remove('waiting'));
     mosaic?.setMoving(motion);
 }
 
@@ -46,13 +45,14 @@ async function showPoster(index) {
     [...pickerRow.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === current)));
     $('.picker-name').textContent = name;
     const small = image.getAttribute('src');
-    heroImage.srcset = `${small} 640w, ${small.replace('.webp', '-1280.webp')} 1280w`;
-    heroImage.src = small;
-    heroImage.alt = image.alt;
+    const source = { srcset: `${small} 640w, ${small.replace('.webp', '-1280.webp')} 1280w`, src: small };
+    // Always a fresh image: Firefox refuses to decode one whose source was just swapped.
+    const art = Object.assign(new Image(), { sizes: heroImage.sizes }, source);
     // On a failed download keep the previous artwork on screen.
-    try { await heroImage.decode(); } catch { return queueNext(); }
+    try { await art.decode(); } catch { return queueNext(); }
     if (mine !== request) return;
-    mosaic?.show();
+    Object.assign(heroImage, source, { alt: image.alt });
+    mosaic?.show(art);
     setTheme(theme);
     queueNext();
 }
@@ -90,7 +90,7 @@ new IntersectionObserver(([entry]) => {
     mosaic?.setActive(entry.isIntersecting);
 }, { threshold: [0, .5, .51] }).observe(hero);
 
-import('./hero.js?v=4.0.0')
+import('./hero.js?v=4.0.2')
     .then(({ createMosaic }) => {
         mosaic = createMosaic(hero, heroImage, () => { mosaic = null; hero.classList.remove('has-canvas'); });
         hero.classList.add('has-canvas');
@@ -100,31 +100,45 @@ import('./hero.js?v=4.0.0')
     .finally(() => showPoster(current));
 
 /* ---------- Work wall ---------- */
-/** Resolve an image from a few big blocks to sharp. Same idea as the hero, cheap enough for every tile. */
-function buildUp(image) {
-    const canvas = Object.assign(document.createElement('canvas'), { className: 'blocks' });
-    const context = canvas.getContext('2d');
-    const ratio = image.naturalHeight / image.naturalWidth;
-    const steps = [5, 9, 16, 28, 52];
-    image.parentElement.append(canvas);
-    (function step() {
-        const columns = steps.shift();
-        if (!columns) return canvas.remove();
-        canvas.width = columns;
-        canvas.height = Math.max(1, Math.round(columns * ratio));
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        image.classList.remove('waiting');
-        setTimeout(step, 95);
-    })();
+// Same idea as the hero: a tile is a few big blocks at the edge of the screen and sharp once enough of it shows.
+// Scrolling only sets the goal. Tiles walk there one step at a time, so a jumpy mouse wheel still looks smooth.
+const columns = [5, 9, 16, 28, 52]; // blocks across, per step; the step after the last is the sharp image
+const thresholds = columns.map((_, i) => (i + 1) * .09); // sharp from 45% visible, so nothing you stop at stays blurred
+const tiles = new Map();
+
+function walk(tile) {
+    clearTimeout(tile.timer);
+    if (!tile.source || tile.step === tile.goal) return;
+    tile.step += Math.sign(tile.goal - tile.step);
+    const { canvas, source } = tile;
+    const across = columns[tile.step];
+    canvas.hidden = !across;
+    if (across) {
+        canvas.width = across;
+        canvas.height = Math.round(across * source.height / source.width);
+        canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    }
+    tile.timer = setTimeout(walk, 70, tile);
 }
 
-const reveal = new IntersectionObserver(entries => entries.forEach(async ({ isIntersecting, target }) => {
-    if (!isIntersecting) return;
-    reveal.unobserve(target);
-    const image = $('img', target);
-    try { await image.decode(); if (motion) buildUp(image); } catch { /* fall through and show whatever loaded */ }
+const reveal = new IntersectionObserver(entries => entries.forEach(({ target, intersectionRatio }) => {
+    const tile = tiles.get(target);
+    tile.goal = thresholds.filter(threshold => intersectionRatio >= threshold).length;
+    walk(tile);
+}), { threshold: [0, ...thresholds] });
+
+async function pixelate(frame, image) {
+    const canvas = Object.assign(document.createElement('canvas'), { className: 'blocks', hidden: true });
+    const tile = { canvas, step: -1, goal: 0 };
+    tiles.set(frame, tile);
+    frame.append(canvas);
+    image.classList.add('waiting');
+    reveal.observe(frame);
+    if (!image.complete) await new Promise(done => { image.onload = image.onerror = done; });
+    // A tiny copy, so scrolling never has to decode the full image again.
+    try { tile.source = await createImageBitmap(image, { resizeWidth: columns.at(-1) }); walk(tile); } catch { /* show whatever loaded */ }
     image.classList.remove('waiting');
-}), { threshold: .2 });
+}
 
 // Touch screens have no hover, so the piece crossing the middle of the screen sets the palette.
 const centre = new IntersectionObserver(entries => entries.forEach(entry => {
@@ -136,8 +150,7 @@ works.forEach(({ link, image, theme }, index) => {
     const frame = Object.assign(document.createElement('div'), { className: 'tile-image' });
     image.replaceWith(frame);
     frame.append(image);
-    if (motion) image.classList.add('waiting');
-    reveal.observe(link);
+    pixelate(frame, image);
     if (canHover) {
         // A short delay, so crossing the wall with the mouse doesn't flash every palette.
         link.addEventListener('pointerenter', () => { if (motion) hoverTimer = setTimeout(setTheme, 140, theme); });

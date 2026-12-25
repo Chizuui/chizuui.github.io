@@ -178,12 +178,12 @@ export function createMosaic(hero, img, onLost) {
     measure();
 
     return {
-        /** Upload whatever `img` currently holds and dissolve to it. */
-        show() {
+        /** Dissolve to a decoded image. */
+        show(image) {
             [older, newer] = [newer, older];
             gl.activeTexture(gl.TEXTURE1);
             gl.bindTexture(gl.TEXTURE_2D, newer);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
             gl.generateMipmap(gl.TEXTURE_2D);
             hasOld = shown;
             shown = 1;
