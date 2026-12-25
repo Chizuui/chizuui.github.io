@@ -14,13 +14,13 @@ const setTheme = theme => { root.dataset.theme = theme; };
 const canHover = matchMedia('(hover: hover)').matches;
 
 /* ---------- Motion ----------
-   Starts from the system setting. The visitor's own choice wins and is remembered. */
-const systemReduce = matchMedia('(prefers-reduced-motion: reduce)');
+   On for everyone by choice, even where the system asks for reduced motion.
+   "Pause animation" turns it off and is remembered. */
 const store = {
     get() { try { return localStorage.getItem('chizui-motion'); } catch { return null; } },
     set(value) { try { localStorage.setItem('chizui-motion', value); } catch { /* private mode: applies to this visit only */ } }
 };
-let motion = store.get() ? store.get() === 'on' : !systemReduce.matches;
+let motion = store.get() !== 'off';
 const motionToggle = $('.motion-toggle');
 function applyMotion() {
     root.classList.toggle('motion', motion);
@@ -83,7 +83,6 @@ motionToggle.addEventListener('click', () => {
     applyMotion();
     if (motion) { autoplay = true; showPoster(current + 1); }
 });
-systemReduce.addEventListener('change', () => { if (!store.get()) { motion = !systemReduce.matches; applyMotion(); } });
 
 new IntersectionObserver(([entry]) => {
     heroInView = entry.intersectionRatio > .5;

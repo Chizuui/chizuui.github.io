@@ -7,7 +7,8 @@ const posterLinks = [
     'https://www.instagram.com/p/DGPUvpWzdsJ/', 'https://www.instagram.com/p/DGznEsGxW2n/',
     'https://www.instagram.com/p/DF9FMJyT4Ua/', 'https://www.facebook.com/share/p/19CBXvKZwx/'
 ];
-const calm = page => page.emulateMedia({ reducedMotion: 'reduce' });
+// Animation is on by default, so tests that need a still page start with it paused.
+const calm = page => page.addInitScript(() => localStorage.setItem('chizui-motion', 'off'));
 
 test('every artwork, link and local file is in place', async ({ page, request }) => {
     await calm(page);
@@ -66,14 +67,16 @@ test('copying the brief works, and says so when the browser blocks it', async ({
     expect(await page.evaluate(() => getSelection().toString())).toContain('commission a stream overlay');
 });
 
-test('the system motion setting is respected until the visitor overrides it', async ({ page }) => {
-    await calm(page);
+test('animation plays by default, and pausing it is remembered', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
-    await expect(page.locator('html')).not.toHaveClass(/motion/);
-    await page.getByRole('button', { name: 'Play animation' }).click();
     await expect(page.locator('html')).toHaveClass(/motion/);
+    await expect(page.locator('html')).toHaveCSS('scroll-behavior', 'auto');
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'castorice', { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Pause animation' }).click();
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Pause animation' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Play animation' })).toBeVisible();
+    await expect(page.locator('html')).not.toHaveClass(/motion/);
 });
 
 test('picking a poster changes the artwork and the page palette', async ({ page }) => {

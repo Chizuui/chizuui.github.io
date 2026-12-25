@@ -28,7 +28,7 @@ If you change a file, raise its `?v=` number in `index.html` (or in `script.js` 
 
 - `hero.js` draws the hero artwork with one WebGL 2 shader. Each block is either empty, a flat colour or the real image. It reads its position from `.hero-art`, so layout stays in CSS.
 - Tiles in the wall sharpen from a few blocks using a small 2D canvas.
-- The page follows the system's reduced-motion setting. "Play animation" overrides it and is remembered.
+- Animation is on by default, also when the system asks for reduced motion. "Pause animation" turns it off and is remembered. Only smooth scrolling follows the system setting.
 - Without WebGL the plain image shows. Without JavaScript the work, prices and links still work.
 
 ## Tests
