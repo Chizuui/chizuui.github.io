@@ -1,227 +1,248 @@
-document.addEventListener('DOMContentLoaded', function () {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const mobileQuery = window.matchMedia('(max-width: 640px)');
-    const navLinks = Array.from(document.querySelectorAll('.nav-chip'));
-    const navToggle = document.getElementById('nav-toggle');
-    const navOverlay = document.getElementById('nav-overlay');
+const root = document.documentElement;
+const $ = (selector, scope = document) => scope.querySelector(selector);
+const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
 
-    function containFocus(dialog) {
-        dialog.addEventListener('keydown', event => {
-            if (event.key !== 'Tab') return;
-            const controls = [...dialog.querySelectorAll('a[href], button:not(:disabled), [tabindex="0"]')]
-                .filter(element => element.getClientRects().length > 0);
-            const first = controls[0];
-            const last = controls.at(-1);
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first?.focus();
-            }
-        });
-    }
-    containFocus(navOverlay);
+const works = $$('.tile a').map(link => ({
+    link,
+    image: $('img', link),
+    name: $('span', link).textContent,
+    theme: link.dataset.theme,
+    full: link.dataset.full
+}));
+const posters = works.filter(work => work.link.closest('.poster'));
+const setTheme = theme => { root.dataset.theme = theme; };
+const canHover = matchMedia('(hover: hover)').matches;
 
-    function setActive(href) {
-        navLinks.forEach(link => {
-            const active = link.getAttribute('href') === href;
-            link.classList.toggle('active', active);
-            if (active) link.setAttribute('aria-current', 'location');
-            else link.removeAttribute('aria-current');
-        });
-    }
+/* ---------- Motion ----------
+   Starts from the system setting. The visitor's own choice wins and is remembered. */
+const systemReduce = matchMedia('(prefers-reduced-motion: reduce)');
+const store = {
+    get() { try { return localStorage.getItem('chizui-motion'); } catch { return null; } },
+    set(value) { try { localStorage.setItem('chizui-motion', value); } catch { /* private mode: applies to this visit only */ } }
+};
+let motion = store.get() ? store.get() === 'on' : !systemReduce.matches;
+const motionToggle = $('.motion-toggle');
+function applyMotion() {
+    root.classList.toggle('motion', motion);
+    motionToggle.textContent = motion ? 'Pause animation' : 'Play animation';
+    if (!motion) $$('.waiting').forEach(image => image.classList.remove('waiting'));
+    mosaic?.setMoving(motion);
+}
 
-    navLinks.forEach(link => link.addEventListener('click', () => {
-        setActive(link.getAttribute('href'));
-        if (navOverlay.open) navOverlay.close();
-    }));
+/* ---------- Hero ---------- */
+const hero = $('.hero');
+const heroImage = $('.hero-art');
+const pickerRow = $('.picker-row');
+let mosaic = null;
+let current = 0;
+let heroInView = true;
+let autoplay = true;
+let request = 0;
 
-    function reportOverlay() {
-        document.dispatchEvent(new CustomEvent('portfolio:overlay', {
-            detail: { open: Boolean(document.querySelector('dialog[open]')) }
-        }));
-    }
+async function showPoster(index) {
+    current = (index + posters.length) % posters.length;
+    const mine = ++request;
+    const { image, name, theme } = posters[current];
+    [...pickerRow.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === current)));
+    $('.picker-name').textContent = name;
+    const small = image.getAttribute('src');
+    heroImage.srcset = `${small} 640w, ${small.replace('.webp', '-1280.webp')} 1280w`;
+    heroImage.src = small;
+    heroImage.alt = image.alt;
+    // On a failed download keep the previous artwork on screen.
+    try { await heroImage.decode(); } catch { return queueNext(); }
+    if (mine !== request) return;
+    mosaic?.show();
+    setTheme(theme);
+    queueNext();
+}
 
-    navToggle.addEventListener('click', () => {
-        navOverlay.showModal();
-        navToggle.setAttribute('aria-expanded', 'true');
-        document.body.classList.add('nav-locked');
-        navOverlay.querySelector('a').focus();
-        reportOverlay();
-    });
-    navOverlay.querySelector('.menu-close').addEventListener('click', () => navOverlay.close());
-    navOverlay.addEventListener('close', () => {
-        navToggle.setAttribute('aria-expanded', 'false');
-        document.body.classList.remove('nav-locked');
-        reportOverlay();
-    });
-    mobileQuery.addEventListener('change', event => {
-        if (!event.matches && navOverlay.open) {
-            navOverlay.close();
-            document.querySelector('.nav-brand').focus({ preventScroll: true });
-        }
-    });
-    // No inline JS gate: a blocked/failed script leaves real navigation visible.
-    document.documentElement.classList.add('js');
+// The next poster comes in until the visitor picks one, scrolls on or pauses.
+let nextTimer;
+function queueNext() {
+    clearTimeout(nextTimer);
+    nextTimer = setTimeout(() => {
+        if (motion && autoplay && heroInView && !document.hidden && !viewer.open) showPoster(current + 1);
+        else queueNext();
+    }, 7000);
+}
 
-    if ('IntersectionObserver' in window) {
-        const navObserver = new IntersectionObserver(entries => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) setActive(`#${entry.target.id}`);
-            });
-        }, { rootMargin: '-40% 0px -50% 0px' });
-        document.querySelectorAll('main > section[id]').forEach(section => navObserver.observe(section));
-        const footerObserver = new IntersectionObserver(entries => {
-            if (entries.some(entry => entry.isIntersecting)) setActive('#contact');
-        }, { rootMargin: '-80% 0px 0px 0px' });
-        footerObserver.observe(document.querySelector('.site-footer'));
-
-        if (!reduceMotion.matches) {
-            const revealObserver = new IntersectionObserver(entries => {
-                entries.forEach(entry => {
-                    if (!entry.isIntersecting) return;
-                    entry.target.classList.add('is-visible');
-                    revealObserver.unobserve(entry.target);
-                });
-            }, { threshold: 0.08 });
-            document.querySelectorAll('.animate-me').forEach(element => {
-                element.classList.add('animate-on-scroll');
-                revealObserver.observe(element);
-            });
-            reduceMotion.addEventListener('change', event => {
-                if (!event.matches) return;
-                revealObserver.disconnect();
-                document.querySelectorAll('.animate-on-scroll').forEach(element => element.classList.add('is-visible'));
-            });
-        }
-    }
-
-    /* Native dialogs provide focus containment, Escape and background inertness. */
-    const posters = Array.from(document.querySelectorAll('.gallery--posters a.operation-node'), element => ({
-        element,
-        image: element.querySelector('img'),
-        href: element.getAttribute('href')
-    }));
-    const lightbox = document.createElement('dialog');
-    lightbox.className = 'lightbox';
-    lightbox.setAttribute('aria-label', 'Artwork preview');
-    lightbox.innerHTML = `
-        <button class="lightbox-close" type="button" aria-label="Close preview">×</button>
-        <button class="lightbox-nav lightbox-prev" type="button" aria-label="Previous poster">←</button>
-        <figure class="lightbox-figure">
-            <img class="lightbox-image" alt="">
-            <figcaption class="lightbox-caption" aria-live="polite" aria-atomic="true">
-                <span class="lightbox-index"></span>
-                <span class="lightbox-name"></span>
-            </figcaption>
-            <a class="lightbox-original" target="_blank" rel="noopener noreferrer">Open original <span aria-hidden="true">↗</span></a>
-        </figure>
-        <button class="lightbox-nav lightbox-next" type="button" aria-label="Next poster">→</button>
-    `;
-    document.body.appendChild(lightbox);
-    containFocus(lightbox);
-
-    const lightboxImage = lightbox.querySelector('.lightbox-image');
-    const lightboxIndex = lightbox.querySelector('.lightbox-index');
-    const lightboxName = lightbox.querySelector('.lightbox-name');
-    const lightboxOriginal = lightbox.querySelector('.lightbox-original');
-    const lightboxClose = lightbox.querySelector('.lightbox-close');
-    const lightboxPrev = lightbox.querySelector('.lightbox-prev');
-    const lightboxNext = lightbox.querySelector('.lightbox-next');
-    let activePosterIndex = 0;
-    let previousFocus = null;
-    let activeCollection = posters;
-
-    function updateLightbox(index) {
-        activePosterIndex = (index + activeCollection.length) % activeCollection.length;
-        const { image, href } = activeCollection[activePosterIndex];
-        lightboxImage.src = image.getAttribute('src');
-        lightboxImage.alt = image.alt;
-        lightboxIndex.textContent = `${String(activePosterIndex + 1).padStart(2, '0')} / ${String(activeCollection.length).padStart(2, '0')}`;
-        lightboxName.textContent = image.alt;
-        lightboxOriginal.hidden = !href;
-        if (href) lightboxOriginal.href = href;
-        else lightboxOriginal.removeAttribute('href');
-        lightboxPrev.disabled = activeCollection.length < 2;
-        lightboxNext.disabled = activeCollection.length < 2;
-    }
-
-    function openArtwork(index, collection = posters) {
-        if (!collection.length) return;
-        activeCollection = collection;
-        previousFocus = document.activeElement;
-        updateLightbox(index);
-        lightbox.showModal();
-        document.body.classList.add('lightbox-locked');
-        lightboxClose.focus();
-        reportOverlay();
-    }
-
-    posters.forEach(({ element }, index) => {
-        element.addEventListener('click', event => {
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            openArtwork(index);
-        });
-    });
-
-    const otherWorks = Array.from(document.querySelectorAll('.gallery--other .operation-node'), element => ({
-        element,
-        image: element.querySelector('img'),
-        href: null
-    }));
-    otherWorks.forEach(({ element, image }, index) => {
-        const preview = document.createElement('button');
-        preview.type = 'button';
-        preview.className = 'artwork-preview';
-        preview.setAttribute('aria-label', `Preview ${image.alt.toLowerCase()}`);
-        const label = document.createElement('span');
-        label.textContent = 'View artwork ↗';
-        label.setAttribute('aria-hidden', 'true');
-        preview.appendChild(label);
-        element.querySelector('.node-image').appendChild(preview);
-        preview.addEventListener('click', () => openArtwork(index, otherWorks));
-    });
-
-    lightboxClose.addEventListener('click', () => lightbox.close());
-    lightboxPrev.addEventListener('click', () => updateLightbox(activePosterIndex - 1));
-    lightboxNext.addEventListener('click', () => updateLightbox(activePosterIndex + 1));
-    lightbox.addEventListener('click', event => {
-        if (event.target === lightbox) lightbox.close();
-    });
-    lightbox.addEventListener('close', () => {
-        document.body.classList.remove('lightbox-locked');
-        previousFocus?.focus({ preventScroll: true });
-        reportOverlay();
-    });
-    lightbox.addEventListener('keydown', event => {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        event.preventDefault();
-        updateLightbox(activePosterIndex + (event.key === 'ArrowLeft' ? -1 : 1));
-    });
-
-    /* ==== Copy email ==== */
-
-    const copyEmailButton = document.querySelector('.copy-email');
-    const copyFeedback = document.querySelector('.copy-feedback');
-
-    if (copyEmailButton && copyFeedback) {
-        copyEmailButton.addEventListener('click', async () => {
-            const email = copyEmailButton.dataset.copyEmail;
-            try {
-                await navigator.clipboard.writeText(email);
-                copyFeedback.textContent = 'Email copied';
-            } catch {
-                copyFeedback.textContent = 'Copy failed — select the email above';
-            }
-        });
-    }
-
-    // The archive, contact links and lightbox do not depend on the 3D module.
-    import('./gallery.js?v=3.0.0')
-        .then(({ initGallery }) => initGallery(posters, index => openArtwork(index)))
-        .catch(() => {
-            document.querySelector('.stage-mode').textContent = 'Poster selection';
-        });
+posters.forEach(({ image, name }, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-label', name);
+    button.append(Object.assign(new Image(), { src: image.getAttribute('src'), alt: '', width: 64, height: 80 }));
+    button.addEventListener('click', () => { autoplay = false; showPoster(index); });
+    pickerRow.append(button);
 });
+$('.picker').hidden = false;
+$('.picker-open').addEventListener('click', () => openViewer(works.indexOf(posters[current])));
+motionToggle.addEventListener('click', () => {
+    motion = !motion;
+    store.set(motion ? 'on' : 'off');
+    applyMotion();
+    if (motion) { autoplay = true; showPoster(current + 1); }
+});
+systemReduce.addEventListener('change', () => { if (!store.get()) { motion = !systemReduce.matches; applyMotion(); } });
+
+new IntersectionObserver(([entry]) => {
+    heroInView = entry.intersectionRatio > .5;
+    if (heroInView) setTheme(posters[current].theme);
+    mosaic?.setActive(entry.isIntersecting);
+}, { threshold: [0, .5, .51] }).observe(hero);
+
+import('./hero.js?v=4.0.0')
+    .then(({ createMosaic }) => {
+        mosaic = createMosaic(hero, heroImage, () => { mosaic = null; hero.classList.remove('has-canvas'); });
+        hero.classList.add('has-canvas');
+        mosaic.setMoving(motion);
+    })
+    .catch(() => { /* No WebGL: the plain image is already in place. */ })
+    .finally(() => showPoster(current));
+
+/* ---------- Work wall ---------- */
+/** Resolve an image from a few big blocks to sharp. Same idea as the hero, cheap enough for every tile. */
+function buildUp(image) {
+    const canvas = Object.assign(document.createElement('canvas'), { className: 'blocks' });
+    const context = canvas.getContext('2d');
+    const ratio = image.naturalHeight / image.naturalWidth;
+    const steps = [5, 9, 16, 28, 52];
+    image.parentElement.append(canvas);
+    (function step() {
+        const columns = steps.shift();
+        if (!columns) return canvas.remove();
+        canvas.width = columns;
+        canvas.height = Math.max(1, Math.round(columns * ratio));
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        image.classList.remove('waiting');
+        setTimeout(step, 95);
+    })();
+}
+
+const reveal = new IntersectionObserver(entries => entries.forEach(async ({ isIntersecting, target }) => {
+    if (!isIntersecting) return;
+    reveal.unobserve(target);
+    const image = $('img', target);
+    try { await image.decode(); if (motion) buildUp(image); } catch { /* fall through and show whatever loaded */ }
+    image.classList.remove('waiting');
+}), { threshold: .2 });
+
+// Touch screens have no hover, so the piece crossing the middle of the screen sets the palette.
+const centre = new IntersectionObserver(entries => entries.forEach(entry => {
+    if (entry.isIntersecting && motion) setTheme(entry.target.dataset.theme);
+}), { rootMargin: '-49% 0px -50% 0px' });
+
+let hoverTimer;
+works.forEach(({ link, image, theme }, index) => {
+    const frame = Object.assign(document.createElement('div'), { className: 'tile-image' });
+    image.replaceWith(frame);
+    frame.append(image);
+    if (motion) image.classList.add('waiting');
+    reveal.observe(link);
+    if (canHover) {
+        // A short delay, so crossing the wall with the mouse doesn't flash every palette.
+        link.addEventListener('pointerenter', () => { if (motion) hoverTimer = setTimeout(setTheme, 140, theme); });
+        link.addEventListener('pointerleave', () => clearTimeout(hoverTimer));
+    } else centre.observe(link);
+    link.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        openViewer(index);
+    });
+});
+
+/* ---------- Viewer ---------- */
+const viewer = $('.viewer');
+let viewed = 0;
+function view(index) {
+    viewed = (index + works.length) % works.length;
+    const { link, image, name, theme, full } = works[viewed];
+    const large = $('.viewer-image');
+    large.src = full;
+    large.alt = image.alt;
+    $('.viewer-name').textContent = name;
+    const source = $('.viewer-source');
+    source.href = link.href;
+    source.textContent = link.href.includes('instagram') ? 'See it on Instagram'
+        : link.href.includes('facebook') ? 'See it on Facebook' : 'Open the image';
+    setTheme(theme);
+}
+function openViewer(index) {
+    view(index);
+    viewer.showModal();
+    root.classList.add('is-locked');
+}
+$('.viewer-prev').addEventListener('click', () => view(viewed - 1));
+$('.viewer-next').addEventListener('click', () => view(viewed + 1));
+$('.viewer-close').addEventListener('click', () => viewer.close());
+viewer.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft') view(viewed - 1);
+    if (event.key === 'ArrowRight') view(viewed + 1);
+});
+viewer.addEventListener('close', () => {
+    root.classList.remove('is-locked');
+    if (heroInView) setTheme(posters[current].theme);
+});
+
+/* ---------- Brief ---------- */
+const form = $('#brief-form');
+const briefText = $('.brief-text');
+const copyStatus = $('.copy-status');
+
+function updateBrief() {
+    const service = form.elements.service;
+    const chosen = $(`[value="${service.value}"]`, form);
+    const extras = [];
+    let total = Number(chosen.dataset.base);
+    $$('.extras', form).forEach(group => {
+        group.hidden = group.disabled = group.dataset.for !== service.value;
+        if (group.hidden) return;
+        $$('input', group).forEach(input => {
+            const quantity = input.type === 'number' ? Math.max(0, Math.floor(input.valueAsNumber || 0)) : Number(input.checked);
+            if (!quantity) return;
+            extras.push(quantity > 1 ? `${input.dataset.name} x${quantity}` : input.dataset.name);
+            total += quantity * Number(input.dataset.price || 0);
+        });
+    });
+    const { about, links, date } = form.elements;
+    // No data-base means the service is quoted per piece.
+    const estimate = total ? `Starts at $${total}` : 'I\'ll quote this one';
+    const lines = [
+        `Hi Chizui! I'd like to commission ${chosen.dataset.label}.`,
+        about.value.trim() && `Who it's for: ${about.value.trim()}`,
+        extras.length && `Extras: ${extras.join(', ')}`,
+        links.value.trim() && `References: ${links.value.trim()}`,
+        date.value && `Needed by: ${new Date(`${date.value}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`,
+        total && `Estimate from your site: from $${total}`
+    ].filter(Boolean);
+    briefText.textContent = lines.join('\n');
+    $('.estimate').textContent = estimate;
+    const vgen = $('.open-vgen');
+    vgen.hidden = !chosen.dataset.url;
+    if (chosen.dataset.url) vgen.href = chosen.dataset.url;
+    $('.send-email').href = `mailto:keju@chizuui.com?subject=${encodeURIComponent(`Commission: ${$('strong', chosen.parentElement).textContent}`)}&body=${encodeURIComponent(briefText.textContent)}`;
+    copyStatus.textContent = '';
+}
+form.addEventListener('input', updateBrief);
+form.addEventListener('submit', event => event.preventDefault());
+$('.copy-brief').addEventListener('click', async () => {
+    try {
+        await navigator.clipboard.writeText(briefText.textContent);
+        copyStatus.textContent = 'Brief copied. Paste it into your request.';
+    } catch {
+        getSelection().selectAllChildren(briefText);
+        copyStatus.textContent = 'Your browser blocked copying. The brief is selected, so press Ctrl+C or Cmd+C.';
+    }
+});
+updateBrief();
+
+/* ---------- Floating button: only where no other request button is on screen ---------- */
+const floating = $('.floating-cta');
+const covered = new Set();
+const cover = new IntersectionObserver(entries => {
+    entries.forEach(({ target, isIntersecting }) => covered[isIntersecting ? 'add' : 'delete'](target));
+    floating.hidden = covered.size > 0;
+});
+[$('.hero-copy .button'), $('.request')].forEach(element => cover.observe(element));
+
+applyMotion();

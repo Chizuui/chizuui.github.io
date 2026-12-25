@@ -6,3 +6,7 @@ node_modules/
 playwright-report/
 test-results/
 qa-output/
+
+# Local agent and editor data: never publish
+.freebuff/
+.claude/
