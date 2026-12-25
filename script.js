@@ -38,6 +38,13 @@ let heroInView = true;
 let autoplay = true;
 let request = 0;
 
+// Always a fresh image: Firefox refuses to decode one whose source was just swapped.
+async function load(source) {
+    const art = Object.assign(new Image(), source);
+    await art.decode();
+    return art;
+}
+
 async function showPoster(index) {
     current = (index + posters.length) % posters.length;
     const mine = ++request;
@@ -46,15 +53,18 @@ async function showPoster(index) {
     $('.picker-name').textContent = name;
     const small = image.getAttribute('src');
     const source = { srcset: `${small} 640w, ${small.replace('.webp', '-1280.webp')} 1280w`, src: small };
-    // Always a fresh image: Firefox refuses to decode one whose source was just swapped.
-    const art = Object.assign(new Image(), { sizes: heroImage.sizes }, source);
-    // On a failed download keep the previous artwork on screen.
-    try { await art.decode(); } catch { return queueNext(); }
-    if (mine !== request) return;
-    Object.assign(heroImage, source, { alt: image.alt });
-    mosaic?.show(art);
-    setTheme(theme);
-    queueNext();
+    try {
+        // The picker already downloaded the small version, so a click answers at once and the sharp one follows.
+        const quick = await load({ src: small });
+        if (mine !== request) return;
+        Object.assign(heroImage, source, { alt: image.alt });
+        mosaic?.show(quick);
+        setTheme(theme);
+        const sharp = await load({ sizes: heroImage.sizes, ...source });
+        if (mine !== request) return;
+        mosaic?.sharpen(sharp);
+    } catch { /* a failed download keeps whatever is on screen */ }
+    if (mine === request) queueNext();
 }
 
 // The next poster comes in until the visitor picks one, scrolls on or pauses.
@@ -90,7 +100,7 @@ new IntersectionObserver(([entry]) => {
     mosaic?.setActive(entry.isIntersecting);
 }, { threshold: [0, .5, .51] }).observe(hero);
 
-import('./hero.js?v=4.0.2')
+import('./hero.js?v=4.0.3')
     .then(({ createMosaic }) => {
         mosaic = createMosaic(hero, heroImage, () => { mosaic = null; hero.classList.remove('has-canvas'); });
         hero.classList.add('has-canvas');

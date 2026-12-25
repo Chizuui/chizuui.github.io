@@ -28,6 +28,11 @@ vec2 toUv(vec2 px) {
     return abs((px - uFrame.xy - (uFrame.zw - size) * vec2(.5, .15)) / size);
 }
 
+// One flat colour for a whole block, whatever size the image was uploaded at.
+vec3 flatColor(sampler2D art, vec2 uv, float cell) {
+    return textureLod(art, uv, log2(cell * float(textureSize(art, 0).y) / fit().y)).rgb;
+}
+
 void main() {
     vec2 px = gl_FragCoord.xy / uDpr;
     px.y = uSize.y - px.y;
@@ -57,10 +62,9 @@ void main() {
     float turn = clamp((uMix * 1.7 - along * .7 - h * .5) / .5, 0., 1.);
     if (turn > 0. && turn < 1.) flatness = 1.;
 
-    float lod = log2(cell * float(textureSize(uNew, 0).y) / fit().y);
     vec2 uv = toUv(px), flatUv = toUv(mid);
-    vec3 before = flatness > .5 ? textureLod(uOld, flatUv, lod).rgb : texture(uOld, uv).rgb;
-    vec3 after = flatness > .5 ? textureLod(uNew, flatUv, lod).rgb : texture(uNew, uv).rgb;
+    vec3 before = flatness > .5 ? flatColor(uOld, flatUv, cell) : texture(uOld, uv).rgb;
+    vec3 after = flatness > .5 ? flatColor(uNew, flatUv, cell) : texture(uNew, uv).rgb;
     float swap = smoothstep(.3, .7, turn);
     alpha *= mix(uHasOld, 1., step(.3, turn));
     color = vec4(mix(mix(after, before, uHasOld), after, swap) * alpha, alpha);
@@ -112,6 +116,13 @@ export function createMosaic(hero, img, onLost) {
     let frame = 0;
     let lastDraw = 0;
     const pointer = { x: 0, y: 0, toX: 0, toY: 0, on: 0, to: 0 };
+
+    function upload(image) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, newer);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        gl.generateMipmap(gl.TEXTURE_2D);
+    }
 
     function measure() {
         const box = hero.getBoundingClientRect();
@@ -181,16 +192,15 @@ export function createMosaic(hero, img, onLost) {
         /** Dissolve to a decoded image. */
         show(image) {
             [older, newer] = [newer, older];
-            gl.activeTexture(gl.TEXTURE1);
-            gl.bindTexture(gl.TEXTURE_2D, newer);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-            gl.generateMipmap(gl.TEXTURE_2D);
+            upload(image);
             hasOld = shown;
             shown = 1;
             started = performance.now();
             draw(started);
             wake();
         },
+        /** Replace the current image with a larger copy of itself, without a new dissolve. */
+        sharpen(image) { upload(image); draw(performance.now()); },
         setMoving(value) { moving = value; pointer.to = 0; pointer.on = 0; draw(performance.now()); wake(); },
         setActive(value) { active = value; wake(); }
     };

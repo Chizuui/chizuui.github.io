@@ -87,6 +87,8 @@ test('picking a poster changes the artwork and the page palette, also when going
         HTMLImageElement.prototype.decode = function () { return this.isConnected ? Promise.reject(new DOMException('swapped', 'EncodingError')) : original.call(this); };
     });
     await page.goto('/');
+    // The large file never arrives: the click still has to answer from the small one.
+    await page.route('**/poster6-1280.webp', () => {});
     await page.getByRole('button', { name: "Kal'tsit, Arknights" }).click();
     await expect(page.locator('.hero-art')).toHaveAttribute('src', 'Assets/Preview/poster6.webp');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'kaltsit');
